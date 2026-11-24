@@ -19,6 +19,7 @@ tf_out() {
 }
 
 # load_outputs: reads everything the checks need, once, before any check runs.
+# shellcheck disable=SC2034  # the variables are read by the scripts that source this file
 load_outputs() {
   NETWORK="$(tf_out infra network_name)"
   MINIO_ENDPOINT="$(tf_out infra minio_endpoint)"
