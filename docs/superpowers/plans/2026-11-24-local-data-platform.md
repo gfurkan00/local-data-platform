@@ -510,3 +510,26 @@ Expected: `8 checks, 0 failed`; persistenza con `0 failed`; `No changes`; lint a
 
 Dopo questo task: superpowers:finishing-a-development-branch e la review prima del
 push prevista dal `CLAUDE.md`. Il push richiede la conferma esplicita dell'utente.
+
+---
+
+## Deviazioni in esecuzione
+
+Il piano sopra è quello approvato. Durante l'esecuzione queste cose sono andate
+diversamente; ognuna è stata decisa sul momento e riportata all'utente.
+
+| Task | Deviazione | Motivo |
+|---|---|---|
+| 1 | `refute` richiede anche l'errore atteso: `refute <descrizione> <errore> <comando...>` | Un fallimento qualunque passerebbe anche a stack spento |
+| 1 | `scripts/lib.sh` ha in più `load_outputs`, `db_name`, `db_password` e non usa array associativi | Evitare ripetizioni; compatibilità con bash 3.2 di macOS |
+| 1 | `make destroy` cancella anche lo state di `infra/` | Il design dice che `destroy` rimuove lo state; sparisce l'ultima copia delle password |
+| 2 | `infra/` ha in più l'output `project` | Serve a `make status` e `make logs` |
+| 3 | `make verify` ha nove controlli, non otto: aggiunto "pipeline cannot create a bucket of its own", con l'helper `s3_raw` | Nessun controllo previsto provava la policy limitata al bucket |
+| 5 | `destroy_grace_seconds = 30` sui due container e un controllo in più in `make test-persistence`, che ne ha undici | Su `make down` PostgreSQL veniva ucciso e al riavvio faceva crash recovery: trovato nei log |
+| 5 | Il workflow è stato scritto prima del primo `make lint` verde | actionlint fallisce se non esiste alcun workflow: i passi erano nell'ordine sbagliato |
+| 5 | Target `make logs` in più | Il passo di diagnostica della pipeline non contiene nomi di container scritti a mano |
+| 5 | shellcheck SC2034 disattivata sulla sola `load_outputs`, con il motivo in un commento | Le variabili sono lette dagli script che includono il file |
+| 7 | La prova con l'immagine di ripiego è stata fatta prima del README | Il README riporta solo fatti verificati |
+| 7 | In più: l'intera sequenza della pipeline eseguita in un clone pulito del branch | È la prova più vicina al runner che si può fare prima del push |
+
+Dove il piano dice "8 checks" va letto 9; `make test-persistence` ne ha 11.
