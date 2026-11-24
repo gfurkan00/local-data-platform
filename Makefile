@@ -17,7 +17,7 @@ APPLY_FLAGS := -input=false -auto-approve
 # Name prefix of the Docker objects, read from the state so it follows var.project.
 PROJECT = $(shell $(INFRA) output -raw project 2>/dev/null || echo ldp)
 
-.PHONY: help up verify down destroy status credentials
+.PHONY: help up plan verify test-persistence down destroy status credentials
 
 help: ## List the available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -30,8 +30,19 @@ up: ## Deploy the stack: containers first, then bucket, users and databases
 	$(CONFIG) init $(INIT_FLAGS)
 	$(CONFIG) apply $(APPLY_FLAGS)
 
+# -detailed-exitcode makes `terraform plan` exit with 2 when something would change:
+# right after `make up` this must not happen, which is the test for idempotency.
+plan: ## Fail if anything would change: after `make up` nothing must
+	$(INFRA) init $(INIT_FLAGS)
+	$(INFRA) plan -input=false -detailed-exitcode
+	$(CONFIG) init $(INIT_FLAGS)
+	$(CONFIG) plan -input=false -detailed-exitcode
+
 verify: ## Check ports, bucket access, database logins and isolation
 	@scripts/verify.sh
+
+test-persistence: ## Write a marker, run down and up, check the marker survived
+	@MAKE="$(MAKE)" scripts/test-persistence.sh
 
 # Not `terraform destroy`: the PostgreSQL superuser password is fixed when the volume is
 # first initialised, so the generated passwords must outlive the containers.
