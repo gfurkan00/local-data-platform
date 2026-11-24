@@ -45,6 +45,12 @@ containers_recreated() {
     [ "$(container_id "$POSTGRES_CONTAINER")" != "$POSTGRES_ID_BEFORE" ]
 }
 
+# A container removed without a grace period is killed: the data survives thanks to the
+# write-ahead log, but PostgreSQL has to run crash recovery on the next start.
+postgres_stopped_cleanly() {
+  ! docker logs "$POSTGRES_CONTAINER" 2>&1 | grep -q 'not properly shut down'
+}
+
 remove_marker() {
   s3 DELETE "$MARKER_KEY" >/dev/null &&
     pg warehouse warehouse 'drop table persistence_marker' >/dev/null
@@ -68,6 +74,7 @@ check "make up succeeds" run_make up
 check "both containers were recreated with new IDs" containers_recreated
 check "MinIO still holds the marker" minio_holds_marker
 check "PostgreSQL still holds the marker" postgres_holds_marker
+check "PostgreSQL was stopped cleanly, with no crash recovery" postgres_stopped_cleanly
 check "marker removed" remove_marker
 
 finish

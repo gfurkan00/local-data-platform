@@ -27,6 +27,9 @@ resource "docker_container" "minio" {
   # Comes back by itself after a reboot of the host or of the Docker daemon.
   restart = "unless-stopped"
 
+  # Stop the server before removing the container, so writes in flight can complete.
+  destroy_grace_seconds = 30
+
   env = [
     "MINIO_ROOT_USER=${var.minio_root_user}",
     "MINIO_ROOT_PASSWORD=${random_password.minio_root.result}",

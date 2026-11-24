@@ -24,6 +24,10 @@ resource "docker_container" "postgres" {
   image   = docker_image.postgres.image_id
   restart = "unless-stopped"
 
+  # Stop the server before removing the container. Without this the provider kills it
+  # and PostgreSQL has to run crash recovery on the next start.
+  destroy_grace_seconds = 30
+
   env = [
     "POSTGRES_USER=${var.postgres_superuser}",
     "POSTGRES_PASSWORD=${random_password.postgres_superuser.result}",
