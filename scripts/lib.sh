@@ -74,19 +74,26 @@ finish() {
   if [ "$FAILURES" -ne 0 ]; then exit 1; fi
 }
 
-# s3 <GET|PUT|DELETE> <key> [body]: signed request as the application user.
-# Fails on HTTP >= 400; GET prints the object. The credentials go through --config on
-# stdin so they never appear in the process list.
-s3() {
-  local method="$1" key="$2"
+# s3_raw <GET|PUT|DELETE> <path> [body]: signed request as the application user to any
+# path of the S3 API. Fails on HTTP >= 400; GET prints the response. The credentials go
+# through --config on stdin so they never appear in the process list.
+s3_raw() {
+  local method="$1" path="$2"
   local args=(--silent --show-error --fail --max-time 5 --config -
     --aws-sigv4 "aws:amz:us-east-1:s3" --request "$method")
   if [ "$method" = PUT ]; then
     args+=(--header "Content-Type: text/plain" --data-binary "${3-}")
   fi
-  curl "${args[@]}" "http://$MINIO_ENDPOINT/$BUCKET/$key" <<EOF
+  curl "${args[@]}" "http://$MINIO_ENDPOINT/$path" <<EOF
 user = "$S3_ACCESS_KEY:$S3_SECRET_KEY"
 EOF
+}
+
+# s3 <GET|PUT|DELETE> <key> [body]: same, on an object of the data bucket.
+s3() {
+  local method="$1" key="$2"
+  shift 2
+  s3_raw "$method" "$BUCKET/$key" "$@"
 }
 
 # s3_anon_status <key>: prints the HTTP status of an unsigned GET (000 if unreachable).

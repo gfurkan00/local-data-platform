@@ -35,6 +35,8 @@ check "MinIO API answers on $MINIO_ENDPOINT" http_ok "http://$MINIO_ENDPOINT/min
 check "MinIO console answers on $MINIO_CONSOLE_URL" http_ok "$MINIO_CONSOLE_URL/"
 check "$S3_ACCESS_KEY writes, reads back and deletes an object in $BUCKET" object_round_trip
 check "anonymous read of $BUCKET is denied" anonymous_read_denied
+refute "$S3_ACCESS_KEY cannot create a bucket of its own" "error: 403" \
+  s3_raw PUT verify-forbidden-bucket
 
 check "$ORCHESTRATOR_DB_NAME logs in to its own database" owns_database orchestrator
 refute "$ORCHESTRATOR_DB_NAME is refused by database $WAREHOUSE_DB_NAME" \
