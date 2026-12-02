@@ -20,13 +20,23 @@ container_id() {
   docker inspect -f '{{.Id}}' "$1"
 }
 
+# Asks Docker for the list instead of reading a failed `docker inspect` as "gone":
+# with the daemon unreachable the answer must be a failure, not a pass.
 containers_gone() {
-  ! docker inspect "$MINIO_CONTAINER" >/dev/null 2>&1 &&
-    ! docker inspect "$POSTGRES_CONTAINER" >/dev/null 2>&1
+  local left
+  left="$(docker ps --all --quiet --filter "name=^${MINIO_CONTAINER}\$" --filter "name=^${POSTGRES_CONTAINER}\$")" || return 1
+  if [ -n "$left" ]; then
+    echo "still present: $left"
+    return 1
+  fi
 }
 
 volumes_present() {
   local volume
+  if [ -z "$VOLUMES" ]; then
+    echo "the containers had no named volumes"
+    return 1
+  fi
   for volume in $VOLUMES; do
     docker volume inspect "$volume" >/dev/null || return 1
   done
@@ -40,15 +50,35 @@ postgres_holds_marker() {
   [ "$(pg warehouse warehouse 'select token from persistence_marker')" = "$TOKEN" ]
 }
 
+# A missing container has no ID: that must fail, not count as "a different ID".
 containers_recreated() {
-  [ "$(container_id "$MINIO_CONTAINER")" != "$MINIO_ID_BEFORE" ] &&
-    [ "$(container_id "$POSTGRES_CONTAINER")" != "$POSTGRES_ID_BEFORE" ]
+  local minio_id postgres_id
+  minio_id="$(container_id "$MINIO_CONTAINER")" || return 1
+  postgres_id="$(container_id "$POSTGRES_CONTAINER")" || return 1
+  [ "$minio_id" != "$MINIO_ID_BEFORE" ] && [ "$postgres_id" != "$POSTGRES_ID_BEFORE" ]
 }
 
 # A container removed without a grace period is killed: the data survives thanks to the
 # write-ahead log, but PostgreSQL has to run crash recovery on the next start.
+# The log is read in full before looking at it, and the check passes only on the line
+# PostgreSQL prints after a clean stop: an unreadable log is a failure, not a pass.
 postgres_stopped_cleanly() {
-  ! docker logs "$POSTGRES_CONTAINER" 2>&1 | grep -q 'not properly shut down'
+  local log
+  if ! log="$(docker logs "$POSTGRES_CONTAINER" 2>&1)"; then
+    printf 'cannot read the logs of %s:\n%s\n' "$POSTGRES_CONTAINER" "$log"
+    return 1
+  fi
+  case "$log" in
+    *'not properly shut down'*)
+      echo "PostgreSQL ran crash recovery when it started"
+      return 1
+      ;;
+    *'database system was shut down at'*) return 0 ;;
+    *)
+      echo "no shutdown record in the logs of $POSTGRES_CONTAINER"
+      return 1
+      ;;
+  esac
 }
 
 remove_marker() {
