@@ -57,8 +57,10 @@ remove_marker() {
 }
 
 check "marker written to bucket $BUCKET" s3 PUT "$MARKER_KEY" "$TOKEN"
+# A run interrupted halfway leaves its table in the volume: drop it first, so the test
+# can always be run again.
 check "marker written to database $WAREHOUSE_DB_NAME" pg warehouse warehouse \
-  "create table persistence_marker (token text); insert into persistence_marker values ('$TOKEN')"
+  "drop table if exists persistence_marker; create table persistence_marker (token text); insert into persistence_marker values ('$TOKEN')"
 
 # Without a marker there is nothing to prove: stop before touching the containers.
 if [ "$FAILURES" -ne 0 ]; then finish; fi
