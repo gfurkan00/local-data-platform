@@ -15,7 +15,9 @@ INIT_FLAGS := -input=false -lockfile=readonly
 APPLY_FLAGS := -input=false -auto-approve
 
 # Name prefix of the Docker objects, read from the state so it follows var.project.
-PROJECT = $(shell $(INFRA) output -raw project 2>/dev/null || echo ldp)
+# With no state Terraform prints nothing and exits 0: `or` falls back to the default
+# name in that case too, so `status` and `logs` still find the objects.
+PROJECT = $(or $(shell $(INFRA) output -raw project 2>/dev/null),ldp)
 
 # Lint tools run from images pinned by tag and digest: nothing to install, and the
 # checks are identical on a laptop and in the pipeline.
@@ -71,11 +73,13 @@ status: ## Show the containers and volumes of the stack
 	@docker ps -a --filter "name=^$(PROJECT)-" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 	@docker volume ls --filter "name=^$(PROJECT)-" --format 'table {{.Name}}\t{{.Driver}}'
 
+# A missing container must not hide the log of the other one: the pipeline calls this
+# target exactly when something went wrong.
 logs: ## Show the recent logs of both containers
-	@docker logs --tail 50 $(PROJECT)-minio
-	@docker logs --tail 50 $(PROJECT)-postgres
+	@status=0; for c in minio postgres; do docker logs --tail 50 $(PROJECT)-$$c || status=1; done; exit $$status
 
 credentials: ## Print endpoints, users and passwords in clear text
+	@test -n "$$($(INFRA) output -raw project)" && test -n "$$($(CONFIG) output -raw bucket_name)" || { echo "stack not deployed: run 'make up' first" >&2; exit 1; }
 	@printf 'MinIO API      http://%s\n' "$$($(INFRA) output -raw minio_endpoint)"
 	@printf 'MinIO console  %s\n' "$$($(INFRA) output -raw minio_console_url)"
 	@printf '  root         %s / %s\n' "$$($(INFRA) output -raw minio_root_user)" "$$($(INFRA) output -raw minio_root_password)"

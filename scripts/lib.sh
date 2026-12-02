@@ -9,9 +9,15 @@ CHECKS=0
 FAILURES=0
 
 # tf_out <infra|config> <output>: prints one Terraform output of the given layer.
+# With no state Terraform prints nothing and exits 0, so an empty value is the sign
+# that the stack is not deployed. A failure of Terraform itself is shown as it is.
 tf_out() {
   local value
-  if ! value="$("$TERRAFORM" -chdir="$ROOT_DIR/$1" output -raw "$2" 2>/dev/null)"; then
+  if ! value="$("$TERRAFORM" -chdir="$ROOT_DIR/$1" output -raw "$2")"; then
+    echo "cannot read the Terraform outputs of $1/ (error above): if the stack was never deployed, run 'make up' first" >&2
+    exit 1
+  fi
+  if [ -z "$value" ]; then
     echo "stack not deployed: run 'make up' first" >&2
     exit 1
   fi
