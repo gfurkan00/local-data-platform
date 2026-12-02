@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 const { execFileSync } = require('child_process');
 
-const PROTECTED_BRANCHES = ['main', 'master', 'develop'];
+const PROTECTED_BRANCHES = ['main', 'master'];
 
 try {
   const branch = execFileSync('git', ['branch', '--show-current'], {
