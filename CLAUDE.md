@@ -1,6 +1,6 @@
 ## Branch e PR
 
-- Mai modificare file su `main`, `master` o `develop`: crea prima un branch (`feature/`, `fix/`, `chore/`, `docs/`). L'hook `.claude/hooks/check-branch.js` blocca le modifiche su quei branch.
+- Mai modificare file su `main`, `master`: crea prima un branch (`feature/`, `fix/`, `chore/`, `docs/`). L'hook `.claude/hooks/check-branch.js` blocca le modifiche su quei branch.
 - Ogni cambiamento passa da una PR. Claude apre le PR ma non le approva né le completa.
 - Nessun trailer AI nei commit.
 
