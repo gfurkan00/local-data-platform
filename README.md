@@ -108,7 +108,7 @@ docs/                    design e piano di implementazione
 | Rete bridge dedicata, senza il flag `internal` | I container si trovano per nome (`minio`, `postgres`) e un orchestratore futuro si aggancia alla stessa rete. Il flag `internal` di Docker impedirebbe di pubblicare le porte che il testo richiede. |
 | Porte pubblicate solo su `127.0.0.1` | Lo stack è locale: non c'è motivo di esporlo sulla rete della macchina. |
 | PostgreSQL 17.12 | La 19.0 è appena uscita; dalla 18 l'immagine ufficiale ha spostato i dati in `/var/lib/postgresql`. La 17 è la scelta prudente per un orchestratore non specificato. |
-| Un database per ruolo e `CONNECT` revocato a `PUBLIC` | Di default PostgreSQL lascia entrare ogni ruolo in ogni database. Senza la revoca "ognuno nel proprio database" non sarebbe vero. |
+| Un database per ruolo e `CONNECT` revocato a `PUBLIC` | Di default PostgreSQL lascia entrare ogni ruolo in ogni database. La revoca sui due database applicativi tiene ogni utente fuori da quello dell'altro. `postgres` e `template1` restano con il default di PostgreSQL. |
 | Utente MinIO applicativo con policy sul solo `data-bucket` | Chi carica i dati non usa le credenziali root e non può toccare altro. |
 | `make verify` usa `curl --aws-sigv4` e `psql` dall'immagine PostgreSQL | Nessuno strumento da installare. `psql` gira in un container sulla rete del progetto e si autentica con password: un `docker exec` passerebbe dal socket locale, che l'immagine accetta senza password. |
 | I controlli negativi pretendono l'errore giusto | "Accesso rifiutato" passa solo con `permission denied` o HTTP 403. Un fallimento qualunque passerebbe anche a stack spento e non proverebbe nulla. |
@@ -238,9 +238,10 @@ regole per il provider Docker.
 - **Pipeline non ancora eseguita su GitHub.** Il workflow è validato da actionlint e ogni
   suo passo è stato eseguito in locale, ma la prima esecuzione reale avverrà con la prima
   pull request.
-- **Password di PostgreSQL legata al volume.** Cambiare `postgres_superuser` dopo il
-  primo avvio non ha effetto: l'immagine legge quelle variabili solo quando inizializza
-  i dati.
+- **Superutente di PostgreSQL legato al volume.** L'immagine legge nome e password del
+  superutente solo quando inizializza i dati. Cambiare `postgres_superuser` dopo il
+  primo avvio non rinomina il ruolo: `config/` prova a entrare con il nome nuovo e
+  `make up` fallisce con un errore di autenticazione. Per cambiarlo serve `make destroy`.
 - **`make destroy` non rimuove le immagini** scaricate.
 
 ## 11. Prossimi passi

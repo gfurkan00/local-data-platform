@@ -30,8 +30,9 @@ resource "postgresql_database" "db" {
 }
 
 # By default PostgreSQL lets every role connect to every database (CONNECT is granted
-# to PUBLIC). Revoking it is what makes "each user only in its own database" true:
-# the owner keeps its rights, everybody else is refused.
+# to PUBLIC). Revoking it on the two application databases is what keeps each user out
+# of the other one: the owner keeps its rights, everybody else is refused. The built-in
+# `postgres` and `template1` databases keep the PostgreSQL default.
 resource "postgresql_grant" "revoke_public" {
   for_each = local.databases
 
