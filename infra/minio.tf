@@ -33,6 +33,10 @@ resource "docker_container" "minio" {
   env = [
     "MINIO_ROOT_USER=${var.minio_root_user}",
     "MINIO_ROOT_PASSWORD=${random_password.minio_root.result}",
+    # Lets Prometheus read the metrics without a token. By default MinIO wants one
+    # generated with admin credentials. The metrics hold no object data, and the port
+    # is published on var.bind_address, the loopback interface by default.
+    "MINIO_PROMETHEUS_AUTH_TYPE=public",
   ]
 
   networks_advanced {

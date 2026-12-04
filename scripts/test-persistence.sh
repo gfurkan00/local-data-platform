@@ -20,11 +20,12 @@ container_id() {
   docker inspect -f '{{.Id}}' "$1"
 }
 
+# Every container of the stack, monitoring included: they all share the project prefix.
 # Asks Docker for the list instead of reading a failed `docker inspect` as "gone":
 # with the daemon unreachable the answer must be a failure, not a pass.
 containers_gone() {
   local left
-  left="$(docker ps --all --quiet --filter "name=^${MINIO_CONTAINER}\$" --filter "name=^${POSTGRES_CONTAINER}\$")" || return 1
+  left="$(docker ps --all --format '{{.Names}}' --filter "name=^${PROJECT}-" | xargs)" || return 1
   if [ -n "$left" ]; then
     echo "still present: $left"
     return 1
@@ -100,7 +101,7 @@ POSTGRES_ID_BEFORE="$(container_id "$POSTGRES_CONTAINER")"
 VOLUMES="$(docker inspect -f '{{range .Mounts}}{{.Name}} {{end}}' "$MINIO_CONTAINER" "$POSTGRES_CONTAINER" | xargs)"
 
 check "make down succeeds" run_make down
-check "both containers are gone" containers_gone
+check "all containers are gone" containers_gone
 check "volumes are still there: $VOLUMES" volumes_present
 check "make up succeeds" run_make up
 check "both containers were recreated with new IDs" containers_recreated

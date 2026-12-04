@@ -1,0 +1,16 @@
+# Uploaded into the Prometheus container by monitoring/prometheus.tf.
+# The targets are the network aliases of the containers on the project network.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  # MinIO serves its own metrics on the S3 API port.
+  - job_name: minio
+    metrics_path: /minio/v2/metrics/cluster
+    static_configs:
+      - targets: ["minio:9000"]
+
+  # PostgreSQL has no metrics endpoint: the exporter reads its statistics and serves them.
+  - job_name: postgres
+    static_configs:
+      - targets: ["postgres-exporter:9187"]

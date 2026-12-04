@@ -38,3 +38,14 @@ output "warehouse_db_password" {
   value       = random_password.db["warehouse"].result
   sensitive   = true
 }
+
+output "monitoring_db_user" {
+  description = "Role the metrics exporter logs in with."
+  value       = postgresql_role.monitoring.name
+}
+
+output "monitoring_db_password" {
+  description = "Password of the monitoring role."
+  value       = random_password.monitoring.result
+  sensitive   = true
+}

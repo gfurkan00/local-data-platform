@@ -7,7 +7,7 @@ TERRAFORM="${TERRAFORM:-terraform}"
 CHECKS=0
 FAILURES=0
 
-# tf_out <infra|config> <output>: prints one Terraform output of the given layer.
+# tf_out <infra|config|monitoring> <output>: prints one Terraform output of the given layer.
 # With no state Terraform prints nothing and exits 0, so an empty value is the sign
 # that the stack is not deployed. A failure of Terraform itself is shown as it is.
 tf_out() {
@@ -26,6 +26,7 @@ tf_out() {
 # load_outputs: reads everything the checks need, once, before any check runs.
 # shellcheck disable=SC2034  # the variables are read by the scripts that source this file
 load_outputs() {
+  PROJECT="$(tf_out infra project)"
   NETWORK="$(tf_out infra network_name)"
   MINIO_ENDPOINT="$(tf_out infra minio_endpoint)"
   MINIO_CONSOLE_URL="$(tf_out infra minio_console_url)"
@@ -39,6 +40,7 @@ load_outputs() {
   ORCHESTRATOR_DB_PASSWORD="$(tf_out config orchestrator_db_password)"
   WAREHOUSE_DB_NAME="$(tf_out config warehouse_db_name)"
   WAREHOUSE_DB_PASSWORD="$(tf_out config warehouse_db_password)"
+  PROMETHEUS_URL="$(tf_out monitoring prometheus_url)"
 }
 
 # check <description> <command...>: passes when the command succeeds.
