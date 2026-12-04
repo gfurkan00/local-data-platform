@@ -1,0 +1,11 @@
+# Terraform working directories: providers are re-downloaded by `terraform init`.
+.terraform/
+
+# State holds the generated passwords in clear text and must never be committed.
+*.tfstate
+*.tfstate.*
+
+# Local overrides (ports, images). Kept out of git so nobody commits a secret by accident.
+*.tfvars
+
+crash.log

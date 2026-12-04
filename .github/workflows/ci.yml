@@ -1,0 +1,71 @@
+# Runs the whole Terraform life cycle on a clean runner, through the same Make targets
+# a person uses: static checks first, then deploy, verify, recreate, verify and destroy.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Same version used to develop and test the code locally.
+  TERRAFORM_VERSION: "1.15.7"
+
+jobs:
+  static:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Actions are pinned by commit: a tag can be moved, a commit cannot.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          # The wrapper captures stdout and would break `terraform output -raw`.
+          terraform_wrapper: false
+      - name: Format, validate, lint and secret scan
+        run: make lint
+
+  integration:
+    name: Deploy, verify, destroy
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - name: Deploy
+        run: make up
+      - name: Verify
+        run: make verify
+      - name: Check that a second apply would change nothing
+        run: make plan
+      - name: Recreate the containers and check that the data survived
+        run: make test-persistence
+      - name: Verify again
+        run: make verify
+      - name: Show containers and logs
+        if: failure()
+        run: |
+          make status
+          make logs
+      - name: Destroy
+        if: always()
+        run: make destroy
