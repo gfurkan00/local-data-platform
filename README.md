@@ -220,6 +220,10 @@ La pipeline chiama gli stessi target Make che usa una persona, quindi quello che
 locale è quello che viene provato in CI. Le action sono fissate per commit, il runner e
 Terraform per versione, e il job ha solo permesso di lettura sul repository.
 
+La pipeline ha girato per la prima volta su GitHub con la pull request #1 (commit
+`b431d2a`): entrambi i job sono passati, con 9 controlli su 9 in `make verify` e 11 su 11
+in `make test-persistence`.
+
 Di trivy conta soprattutto la scansione dei segreti, che è il controllo dietro "nessun
 segreto nel repository". La scansione delle configurazioni errate gira, ma trivy non ha
 regole per il provider Docker.
@@ -235,9 +239,6 @@ regole per il provider Docker.
 - **Disponibilità futura del digest MinIO.** Chainguard dichiara di non cancellare i
   digest pubblicati, ma non è un impegno contrattuale. La variabile `minio_image` e il
   ripiego provato coprono il rischio.
-- **Pipeline non ancora eseguita su GitHub.** Il workflow è validato da actionlint e ogni
-  suo passo è stato eseguito in locale, ma la prima esecuzione reale avverrà con la prima
-  pull request.
 - **Superutente di PostgreSQL legato al volume.** L'immagine legge nome e password del
   superutente solo quando inizializza i dati. Cambiare `postgres_superuser` dopo il
   primo avvio non rinomina il ruolo: `config/` prova a entrare con il nome nuovo e
