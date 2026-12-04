@@ -41,3 +41,18 @@ resource "postgresql_grant" "revoke_public" {
   object_type = "database"
   privileges  = []
 }
+
+# Role for the metrics exporter of the monitoring layer. `pg_monitor` is the built-in
+# role that can read the server statistics; it gives no access to the application
+# tables, and the revoke above keeps this role out of the two application databases.
+resource "random_password" "monitoring" {
+  length  = 32
+  special = false
+}
+
+resource "postgresql_role" "monitoring" {
+  name     = "monitoring"
+  login    = true
+  password = random_password.monitoring.result
+  roles    = ["pg_monitor"]
+}

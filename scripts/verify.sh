@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the running stack from the outside: published ports, bucket access,
-# database logins and isolation between the two databases.
+# database logins, isolation between the two databases, and what Prometheus collects.
 # Every check runs even if an earlier one fails, so the report is always complete.
 set -euo pipefail
 
@@ -31,6 +31,25 @@ owns_database() {
     pg "$1" "$1" 'create table verify_probe (id int); drop table verify_probe' >/dev/null
 }
 
+# prometheus_sees <query>: passes when the query returns a sample with value 1.
+# Prometheus scrapes every 15 seconds, so right after `make up` the first sample may
+# not be there yet: the check asks again for up to 40 seconds. If Prometheus itself
+# does not answer there is nothing to wait for, and the check fails at once.
+# Only samples of the last 20 seconds count: Prometheus keeps its data across restarts,
+# and a value collected before a restart must not pass for a target that is down now.
+prometheus_sees() {
+  local answer
+  for _ in {1..20}; do
+    answer="$(curl --silent --show-error --fail --max-time 5 --get \
+      --data-urlencode "query=$1" --data-urlencode "lookback_delta=20s" \
+      "$PROMETHEUS_URL/api/v1/query")" || return 1
+    case "$answer" in *',"1"]'*) return 0 ;; esac
+    sleep 2
+  done
+  printf 'no sample with value 1 for %s, last answer:\n%s\n' "$1" "$answer"
+  return 1
+}
+
 check "MinIO API answers on $MINIO_ENDPOINT" http_ok "http://$MINIO_ENDPOINT/minio/health/live"
 check "MinIO console answers on $MINIO_CONSOLE_URL" http_ok "$MINIO_CONSOLE_URL/"
 check "$S3_ACCESS_KEY writes, reads back and deletes an object in $BUCKET" object_round_trip
@@ -44,5 +63,9 @@ refute "$ORCHESTRATOR_DB_NAME is refused by database $WAREHOUSE_DB_NAME" \
 check "$WAREHOUSE_DB_NAME logs in to its own database" owns_database warehouse
 refute "$WAREHOUSE_DB_NAME is refused by database $ORCHESTRATOR_DB_NAME" \
   "permission denied for database" pg warehouse orchestrator 'select 1'
+
+check "Prometheus answers on $PROMETHEUS_URL" http_ok "$PROMETHEUS_URL/-/ready"
+check "Prometheus reads the metrics of MinIO" prometheus_sees 'up{job="minio"}'
+check "Prometheus reads the metrics of PostgreSQL" prometheus_sees 'pg_up'
 
 finish

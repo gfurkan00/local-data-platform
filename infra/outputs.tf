@@ -1,10 +1,15 @@
-# Read by config/ through terraform_remote_state and by the scripts through
-# `terraform output`. None of them depends on the containers, so they stay available
-# after `make down`.
+# Read by config/ and monitoring/ through terraform_remote_state and by the scripts
+# through `terraform output`. None of them depends on the containers, so they stay
+# available after `make down`.
 
 output "project" {
   description = "Prefix of the Docker object names."
   value       = var.project
+}
+
+output "bind_address" {
+  description = "Host address the ports are published on."
+  value       = var.bind_address
 }
 
 output "network_name" {

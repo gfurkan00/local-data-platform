@@ -13,6 +13,8 @@ scelta è motivata qui sotto.
   non può entrare nell'altro.
 - **Dati persistenti** su volumi Docker con nome: sopravvivono alla distruzione e
   ricreazione dei container.
+- **Monitoraggio** con Prometheus, che raccoglie le metriche di MinIO e di PostgreSQL:
+  interfaccia web sulla porta 9090.
 - **Verifica automatica** dello stack e una **pipeline GitHub Actions** che ripete tutto
   il ciclo su un runner pulito.
 
@@ -22,7 +24,7 @@ Prerequisiti: Docker, Terraform 1.15 o successivo, GNU Make, bash e curl. Su Win
 lavora dentro WSL2. Non serve altro: né `psql`, né `mc`, né `jq`.
 
 ```bash
-make up            # crea tutto; circa 15 secondi con le immagini già scaricate
+make up            # crea tutto; circa 20 secondi con le immagini già scaricate
 make verify        # controlla che tutto risponda e che i permessi siano quelli attesi
 make credentials   # stampa indirizzi, utenti e password generate
 ```
@@ -32,42 +34,52 @@ make credentials   # stampa indirizzi, utenti e password generate
 | MinIO, API S3 | `http://127.0.0.1:9000` |
 | MinIO, console web | `http://127.0.0.1:9001` |
 | PostgreSQL | `127.0.0.1:5432` |
+| Prometheus | `http://127.0.0.1:9090` |
 
 Se una porta è già occupata, `make up` fallisce con l'errore di Docker che la nomina
 (`failed to bind host port 127.0.0.1:5432/tcp: address already in use`). Basta creare
 `infra/terraform.tfvars` con la porta alternativa, per esempio `postgres_port = 55432`, e
-rilanciare `make up`. Il file è ignorato da git e vale per tutti i comandi.
+rilanciare `make up`. Il file è ignorato da git e vale per tutti i comandi. La porta di
+Prometheus si cambia allo stesso modo, con `prometheus_port` in
+`monitoring/terraform.tfvars`.
 
 ## 3. Architettura
 
 ```
-                       host, solo su 127.0.0.1
-          :9000 API S3    :9001 console           :5432
-               │               │                    │
-      ┌────────┴───────────────┴──────┐   ┌─────────┴──────────┐
-      │ ldp-minio                     │   │ ldp-postgres       │
-      │ nome sulla rete: minio        │   │ nome sulla rete:   │
-      │                               │   │ postgres           │
-      └───────────────┬───────────────┘   └─────────┬──────────┘
-                      └──── rete bridge ldp-net ────┘
-        volume ldp-minio-data                volume ldp-postgres-data
+                               host, solo su 127.0.0.1
+      :9000 API S3  :9001 console          :5432                  :9090
+           │             │                   │                      │
+    ┌──────┴─────────────┴─────┐   ┌─────────┴────────┐   ┌─────────┴────────┐
+    │ ldp-minio                │   │ ldp-postgres     │   │ ldp-prometheus   │
+    │ nome sulla rete: minio   │   │ nome sulla rete: │   │ nome sulla rete: │
+    │                          │   │ postgres         │   │ prometheus       │
+    └────────────┬─────────────┘   └─────────┬────────┘   └─────────┬────────┘
+                 └─────────────── rete bridge ldp-net ──────────────┘
+      volume ldp-minio-data     volume ldp-postgres-data   volume ldp-prometheus-data
 ```
 
-Terraform lavora su due livelli, ognuno con il proprio state, applicati in sequenza da
+Sulla stessa rete c'è un quarto container senza porte pubblicate, `ldp-postgres-exporter`:
+legge le statistiche di PostgreSQL e le espone come metriche. Prometheus raccoglie ogni
+15 secondi le metriche da `minio:9000` e da `postgres-exporter:9187`.
+
+Terraform lavora su tre livelli, ognuno con il proprio state, applicati in sequenza da
 `make up`:
 
 | Livello | Provider | Cosa crea |
 |---|---|---|
 | `infra/` | `kreuzwerker/docker` | rete, volumi, immagini, container, password di amministrazione |
 | `config/` | `aminueza/minio`, `cyrilgdn/postgresql` | bucket, utente applicativo e policy; ruoli, database e permessi |
+| `monitoring/` | `kreuzwerker/docker` | Prometheus, exporter di PostgreSQL, volume delle metriche |
 
 `config/` legge indirizzi e credenziali di amministrazione dallo state di `infra/` con
-`terraform_remote_state`.
+`terraform_remote_state`. `monitoring/` legge allo stesso modo la rete da `infra/` e le
+credenziali del ruolo di monitoraggio da `config/`.
 
 ```
 Makefile                 unica interfaccia, per le persone e per la pipeline
 infra/                   primo livello Terraform
 config/                  secondo livello Terraform
+monitoring/              terzo livello Terraform, con la configurazione di Prometheus
 scripts/verify.sh        controlli sullo stack in esecuzione
 scripts/test-persistence.sh   prova che i dati sopravvivono ai container
 .github/workflows/ci.yml pipeline
@@ -78,14 +90,14 @@ docs/                    design e piano di implementazione
 
 | Comando | Effetto |
 |---|---|
-| `make up` | Crea o aggiorna lo stack: prima i container, poi bucket, utenti e database |
-| `make verify` | Nove controlli su porte, bucket, accessi ai database e isolamento |
+| `make up` | Crea o aggiorna lo stack: prima i container, poi bucket, utenti e database, poi il monitoraggio |
+| `make verify` | Dodici controlli su porte, bucket, accessi ai database, isolamento e monitoraggio |
 | `make plan` | Fallisce se c'è qualcosa da cambiare: dopo `make up` non deve esserci nulla |
 | `make test-persistence` | Scrive un marcatore, esegue `down` e `up`, controlla che il marcatore ci sia ancora |
 | `make down` | Rimuove i container; volumi, dati e password restano |
 | `make destroy` | Rimuove container, rete, volumi e state: i dati sono persi |
 | `make status` | Container e volumi dello stack |
-| `make logs` | Ultime righe di log dei due container |
+| `make logs` | Ultime righe di log dei quattro container |
 | `make credentials` | Indirizzi, utenti e password in chiaro |
 | `make lint` | Controlli statici, gli stessi della pipeline |
 | `make fmt` | Riformatta i file Terraform |
@@ -100,7 +112,7 @@ docs/                    design e piano di implementazione
 | Password generate da `random_password` | Nessun passo manuale prima di `make up`, nemmeno in CI, e nessun segreto nel repository. |
 | Password di 32 caratteri alfanumerici | Circa 190 bit di entropia, senza caratteri da proteggere in shell, URL e stringhe di connessione. |
 | `make down` è un apply con `containers_enabled=false`, non un `destroy` | PostgreSQL fissa la password del superuser quando il volume viene inizializzato e poi la ignora: se `down` distruggesse le password, al nuovo `up` quella generata non coinciderebbe più con quella nel volume. |
-| `make destroy` distrugge `infra/` e cancella i file di state | Bucket, ruoli e database vivono nei volumi: cancellati quelli, lo state di `config/` descriverebbe oggetti che non esistono. Con i file di state sparisce anche l'ultima copia delle password. |
+| `make destroy` distrugge `monitoring/` e `infra/` e cancella i file di state | Bucket, ruoli e database vivono nei volumi: cancellati quelli, lo state di `config/` descriverebbe oggetti che non esistono. Con i file di state sparisce anche l'ultima copia delle password. |
 | Le immagini non vengono rimosse da `make destroy` | Sono cache condivisa con altri progetti sulla stessa macchina, non dati dello stack. |
 | Healthcheck nei container e `wait = true` | L'apply di `infra/` termina solo quando i servizi rispondono: `config/` si collega subito, senza attese arbitrarie. |
 | Healthcheck di PostgreSQL via TCP (`pg_isready -h 127.0.0.1`) | Al primo avvio l'immagine lancia un server temporaneo, in ascolto solo sul socket Unix, mentre inizializza i dati. Un controllo sul socket lo darebbe per pronto prima del server vero. |
@@ -114,6 +126,13 @@ docs/                    design e piano di implementazione
 | I controlli negativi pretendono l'errore giusto | "Accesso rifiutato" passa solo con `permission denied` o HTTP 403. Un fallimento qualunque passerebbe anche a stack spento e non proverebbe nulla. |
 | Immagini fissate per digest, provider a versione esatta, lock file committati | Stesso risultato oggi e fra un mese. I lock file coprono Linux e macOS, su amd64 e arm64. |
 | Strumenti di lint eseguiti da immagini Docker fissate | Niente da installare, e controlli identici in locale e nella pipeline. |
+| Monitoraggio in un terzo state, `monitoring/` | L'exporter di PostgreSQL entra con un ruolo creato da `config/`, che a sua volta ha bisogno dei container di `infra/`: è lo stesso motivo che separa i primi due livelli. |
+| Prometheus, senza Grafana | Raccoglie e conserva le metriche e ha già un'interfaccia per interrogarle. Le dashboard di Grafana sono il passo successivo. |
+| Metriche di MinIO leggibili senza token (`MINIO_PROMETHEUS_AUTH_TYPE=public`) | Di default MinIO vuole un token generato con le credenziali di amministrazione e da passare a Prometheus. Le metriche non contengono i dati degli oggetti e la porta è pubblicata solo su `127.0.0.1`. |
+| Ruolo PostgreSQL `monitoring`, membro di `pg_monitor` | L'exporter non usa il superutente. `pg_monitor` è il ruolo predefinito di PostgreSQL che legge le statistiche del server e non dà accesso alle tabelle applicative. L'exporter si collega al database `postgres` e da lì vede attività, dimensione e lock di ogni database; le statistiche delle singole tabelle applicative non vengono raccolte, perché il ruolo non può entrare in quei database. |
+| L'exporter non pubblica porte e riceve utente e password come file | Lo legge solo Prometheus, sulla rete del progetto. La versione usata dichiara deprecata la configurazione tramite variabili d'ambiente, e un file non compare in `docker inspect`. |
+| La password del ruolo di monitoraggio è marcata di nuovo `sensitive` in `monitoring/` | Un valore letto dallo state di un altro livello perde il marchio, e Terraform lo stamperebbe nel piano e quindi nei log della pipeline. Il difetto è emerso cercando le password generate nell'output di `make up`. |
+| I controlli sul monitoraggio aspettano fino a 40 secondi e contano solo i campioni degli ultimi 20 | Prometheus raccoglie ogni 15 secondi: subito dopo `make up` il primo campione può non esserci ancora. Se Prometheus non risponde, il controllo fallisce subito. Il limite dei 20 secondi serve perché Prometheus conserva i dati tra un riavvio e l'altro: un valore raccolto prima del riavvio non deve far passare il controllo. |
 
 ## 6. Assunzioni
 
@@ -131,7 +150,7 @@ Dove il testo lasciava spazio ho scelto così, partendo da queste frasi.
 | Chi carica i dati ha un utente proprio, diverso da root | «Il sistema deve essere pronto a ricevere dati in un ambiente persistente.» |
 | Persistenza con volumi Docker con nome | «le informazioni del database e i file sopravvivano alla distruzione e ricreazione dei container» |
 | La pipeline esegue davvero deploy e distruzione su un runner | «una pipeline di deployment che automatizzi il ciclo di vita di Terraform» |
-| Il monitoraggio è rimandato | È tra gli elementi facoltativi: «Puoi arricchire la prova aggiungendo elementi come» |
+| Monitorare la piattaforma vuol dire raccogliere le metriche dei due servizi | «Monitoraggio della piattaforma.» |
 
 ## 7. Immagine MinIO
 
@@ -176,7 +195,10 @@ ok    orchestrator logs in to its own database
 ok    orchestrator is refused by database warehouse
 ok    warehouse logs in to its own database
 ok    warehouse is refused by database orchestrator
-9 checks, 0 failed
+ok    Prometheus answers on http://127.0.0.1:9090
+ok    Prometheus reads the metrics of MinIO
+ok    Prometheus reads the metrics of PostgreSQL
+12 checks, 0 failed
 ```
 
 `make test-persistence`, output reale:
@@ -185,7 +207,7 @@ ok    warehouse is refused by database orchestrator
 ok    marker written to bucket data-bucket
 ok    marker written to database warehouse
 ok    make down succeeds
-ok    both containers are gone
+ok    all containers are gone
 ok    volumes are still there: ldp-minio-data ldp-postgres-data
 ok    make up succeeds
 ok    both containers were recreated with new IDs
@@ -203,8 +225,12 @@ Ho controllato che i test sappiano fallire, rompendo lo stack apposta:
 | Ridato `CONNECT` a `PUBLIC` sul database `warehouse` | `make verify` fallisce sull'isolamento, `terraform plan` vede la deriva, `make up` la corregge |
 | Assegnata la policy `readwrite` all'utente applicativo | `make verify` fallisce: l'utente riesce a creare un bucket |
 | Montato il volume PostgreSQL in `/var/lib/postgresql` | `make test-persistence` fallisce: il marcatore è perso |
-| Spento lo stack con `make down` | `make verify` fallisce su tutti e nove i controlli in meno di 3 secondi |
+| Spento lo stack con `make down` | `make verify` fallisce su tutti e dodici i controlli in circa 3 secondi |
 | Occupata la porta 5432 | `make up` fallisce nominando la porta; con l'override riparte |
+| Fermato il container dell'exporter | `make verify` fallisce sul solo controllo delle metriche di PostgreSQL |
+| Fermato il container di Prometheus | `make verify` fallisce sui tre controlli del monitoraggio, subito |
+| Riavviato Prometheus con l'exporter fermo | `make verify` fallisce sulle metriche di PostgreSQL: il campione raccolto prima del riavvio non conta |
+| Lasciato `make down` senza il livello `monitoring/` | `make test-persistence` fallisce: i due container del monitoraggio sono ancora presenti |
 
 ## 9. Pipeline
 
@@ -243,11 +269,17 @@ regole per il provider Docker.
   superutente solo quando inizializza i dati. Cambiare `postgres_superuser` dopo il
   primo avvio non rinomina il ruolo: `config/` prova a entrare con il nome nuovo e
   `make up` fallisce con un errore di autenticazione. Per cambiarlo serve `make destroy`.
+- **Metriche senza autenticazione.** Prometheus e l'endpoint delle metriche di MinIO non
+  chiedono credenziali. È accettabile solo perché le porte sono pubblicate su `127.0.0.1`.
+- **Nessun allarme e nessuna dashboard.** Prometheus raccoglie le metriche e le conserva
+  per 15 giorni, il suo valore predefinito, ma nessuno viene avvisato se un servizio cade.
 - **`make destroy` non rimuove le immagini** scaricate.
 
 ## 11. Prossimi passi
 
-Il monitoraggio è volutamente fuori da questa consegna. Oggi lo stato si vede con gli
-healthcheck dei container (`make status`) e con `make verify`. Il passo successivo
-naturale è aggiungere a `infra/`, sulla stessa rete, Prometheus con gli endpoint di
-metriche di MinIO e un exporter per PostgreSQL, e Grafana per le dashboard.
+Il monitoraggio oggi raccoglie le metriche ma non le mostra in una dashboard e non
+avvisa nessuno. I passi successivi naturali, nello stesso livello `monitoring/`:
+
+- **Grafana** con Prometheus come sorgente dati e una dashboard per servizio.
+- **Regole di allarme** in Prometheus, per esempio su `pg_up == 0` o sullo spazio libero
+  di MinIO, con Alertmanager per le notifiche.
