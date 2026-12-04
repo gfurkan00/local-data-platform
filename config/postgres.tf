@@ -1,5 +1,5 @@
 locals {
-  # One role per database, named after it. Adding a database is one more entry here.
+  # One role per database, named after it.
   databases = {
     orchestrator = var.orchestrator_db_name
     warehouse    = var.warehouse_db_name
