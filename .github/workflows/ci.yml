@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Same version used to develop and test the code locally.
+  # Pinned so that every run uses the same Terraform. The code accepts any version from 1.15.0.
   TERRAFORM_VERSION: "1.15.7"
 
 jobs:

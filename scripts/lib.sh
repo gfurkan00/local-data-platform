@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Shared helpers for verify.sh and test-persistence.sh. Source this file, do not run it.
-# Written for bash 3.2 so it also runs with the bash shipped by macOS.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TERRAFORM="${TERRAFORM:-terraform}"
